@@ -1,0 +1,28 @@
+name: Docs
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docs/**"
+      - "README.md"
+      - ".github/workflows/docs-mkdocs.yml"
+      - ".github/workflows/meta-docs.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "docs/**"
+      - "README.md"
+      - ".github/workflows/docs-mkdocs.yml"
+      - ".github/workflows/meta-docs.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  docs:
+    uses: ./.github/workflows/docs-mkdocs.yml
+    permissions:
+      contents: write
+    with:
+      deploy: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}

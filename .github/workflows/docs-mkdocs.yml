@@ -1,0 +1,139 @@
+name: "Docs MkDocs"
+
+on:
+  workflow_call:
+    inputs:
+      docs_dir:
+        description: "Relative path to the MkDocs uv project directory"
+        type: string
+        required: false
+        default: "docs"
+      python_version:
+        description: "Python version to use for building docs"
+        type: string
+        required: false
+        default: "3.12"
+      strict:
+        description: "Run mkdocs build/gh-deploy with --strict"
+        type: boolean
+        required: false
+        default: true
+      deploy:
+        description: "Deploy built documentation to GitHub Pages (gh-pages branch)"
+        type: boolean
+        required: false
+        default: false
+      deploy_environment:
+        description: "GitHub Environment name for the Pages deploy job"
+        type: string
+        required: false
+        default: "github-pages"
+      no_mkdocs_2_warning:
+        description: "Suppress MkDocs 2.0 deprecation banners in build logs"
+        type: boolean
+        required: false
+        default: true
+    secrets:
+      GOOGLE_ANALYTICS_KEY:
+        description: "Optional Google Analytics measurement ID injected if mkdocs.yml reads !ENV GOOGLE_ANALYTICS_KEY"
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: docs-mkdocs-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build MkDocs Site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      UV_PROJECT_ENVIRONMENT: /home/runner/.local/venvs/docs-mkdocs
+      UV_CACHE_DIR: /tmp/.uv-cache-docs-mkdocs
+      UV_LINK_MODE: copy
+      INPUT_DOCS_DIR: ${{ inputs.docs_dir }}
+      INPUT_STRICT: ${{ inputs.strict }}
+      INPUT_NO_WARN: ${{ inputs.no_mkdocs_2_warning }}
+      GOOGLE_ANALYTICS_KEY: ${{ secrets.GOOGLE_ANALYTICS_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+
+      - name: Sync docs dependencies and build
+        run: |
+          set -euo pipefail
+          if [ "${INPUT_NO_WARN}" = "true" ]; then
+            export NO_MKDOCS_2_WARNING=1
+            export DISABLE_MKDOCS_2_WARNING=true
+          fi
+          cd "${INPUT_DOCS_DIR}"
+          uv sync --locked
+          if [ "${INPUT_STRICT}" = "true" ]; then
+            uv run mkdocs build --strict
+          else
+            uv run mkdocs build
+          fi
+
+  deploy:
+    name: Deploy MkDocs to GitHub Pages
+    needs: [build]
+    if: ${{ inputs.deploy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.deploy_environment }}
+    permissions:
+      contents: write
+    env:
+      UV_PROJECT_ENVIRONMENT: /home/runner/.local/venvs/docs-mkdocs
+      UV_CACHE_DIR: /tmp/.uv-cache-docs-mkdocs
+      UV_LINK_MODE: copy
+      INPUT_DOCS_DIR: ${{ inputs.docs_dir }}
+      INPUT_STRICT: ${{ inputs.strict }}
+      INPUT_NO_WARN: ${{ inputs.no_mkdocs_2_warning }}
+      GOOGLE_ANALYTICS_KEY: ${{ secrets.GOOGLE_ANALYTICS_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+
+      - name: Sync docs dependencies and deploy
+        run: |
+          set -euo pipefail
+          if [ "${INPUT_NO_WARN}" = "true" ]; then
+            export NO_MKDOCS_2_WARNING=1
+            export DISABLE_MKDOCS_2_WARNING=true
+          fi
+          cd "${INPUT_DOCS_DIR}"
+          uv sync --locked
+          if [ "${INPUT_STRICT}" = "true" ]; then
+            uv run mkdocs gh-deploy --force --strict
+          else
+            uv run mkdocs gh-deploy --force
+          fi

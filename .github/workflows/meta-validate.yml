@@ -30,7 +30,7 @@ jobs:
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/repo:ro" \
             -w /repo \
-            docker.io/rhysd/actionlint:1.7.7
+            docker.io/rhysd/actionlint:1.7.12
 
       - name: Enforce 40-character commit SHA pinning on all external uses
         run: |

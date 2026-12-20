@@ -1,0 +1,66 @@
+name: Validate Workflows
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: meta-validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate YAML, actionlint & SHA Pinning
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run actionlint (includes shellcheck on inline scripts)
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/repo:ro" \
+            -w /repo \
+            docker.io/rhysd/actionlint:1.7.7
+
+      - name: Enforce 40-character commit SHA pinning on all external uses
+        run: |
+          set -euo pipefail
+          failed=0
+          while IFS= read -r file; do
+            while IFS=: read -r lineno line; do
+              # Extract the target after 'uses:' (strip quotes and trailing comments)
+              ref=$(printf '%s\n' "$line" | sed -E 's/^[[:space:]-]*uses:[[:space:]]*//; s/#.*$//; s/["'"'"']//g; s/[[:space:]]+$//')
+              # Allow local ./ actions; require @<40-hex-sha> for all external actions/workflows
+              if [[ "$ref" == ./* ]]; then
+                continue
+              fi
+              if ! [[ "$ref" =~ @[0-9a-f]{40}$ ]]; then
+                echo "::error file=${file},line=${lineno}::Action reference is not pinned to a 40-character commit SHA: ${ref}"
+                failed=1
+              fi
+            done < <(grep -nE '^[[:space:]-]*uses:[[:space:]]+' "$file" || true)
+          done < <(find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+          echo "All external workflow 'uses:' references are pinned to 40-character commit SHAs."
+
+      - name: Verify flat .github/workflows directory
+        run: |
+          set -euo pipefail
+          nested=$(find .github/workflows -mindepth 2 -type f \( -name '*.yml' -o -name '*.yaml' \) || true)
+          if [ -n "$nested" ]; then
+            echo "::error::Nested workflow files are not supported by GitHub Actions: ${nested}"
+            exit 1
+          fi

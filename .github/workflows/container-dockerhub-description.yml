@@ -1,0 +1,57 @@
+name: Container Docker Hub Description Sync
+
+on:
+  workflow_call:
+    inputs:
+      dockerhub_repository:
+        description: "Docker Hub repository in namespace/name format (e.g. psaintelligence/exiftool-web)"
+        required: true
+        type: string
+      short_description:
+        description: "Optional short description for Docker Hub (max 100 chars)"
+        required: false
+        type: string
+        default: ""
+      readme_filepath:
+        description: "Path to README file to sync"
+        required: false
+        type: string
+        default: "./README.md"
+      enable_url_completion:
+        description: "Convert relative links in README.md to absolute GitHub URLs"
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      DOCKERHUB_USERNAME:
+        description: "Docker Hub username"
+        required: true
+      DOCKERHUB_TOKEN:
+        description: "Docker Hub access token with Read & Write permissions"
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: container-dockerhub-description-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync-description:
+    name: Sync Docker Hub README
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Sync Docker Hub description
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ inputs.dockerhub_repository }}
+          short-description: ${{ inputs.short_description }}
+          readme-filepath: ${{ inputs.readme_filepath }}
+          enable-url-completion: ${{ inputs.enable_url_completion }}

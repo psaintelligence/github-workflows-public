@@ -1,0 +1,15 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local scratch & secrets (never commit)
+.env
+.env.*
+*.secret
+*.pem
+*.key

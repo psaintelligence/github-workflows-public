@@ -1,0 +1,468 @@
+name: Container Build, Test, Scan, Publish & Sign
+
+on:
+  workflow_call:
+    inputs:
+      image_name:
+        description: "Image name without namespace (e.g. exiftool-web -> ghcr.io/<org>/exiftool-web)"
+        required: true
+        type: string
+      context:
+        description: "Docker build context directory"
+        required: false
+        type: string
+        default: "."
+      dockerfile:
+        description: "Path to Dockerfile"
+        required: false
+        type: string
+        default: "Dockerfile"
+      platforms:
+        description: "Target build platforms (default single-arch linux/amd64; override e.g. linux/amd64,linux/arm64)"
+        required: false
+        type: string
+        default: "linux/amd64"
+      enable_ghcr:
+        description: "Publish to GitHub Container Registry (primary registry)"
+        required: false
+        type: boolean
+        default: true
+      ghcr_namespace:
+        description: "GHCR namespace override (defaults to github.repository_owner)"
+        required: false
+        type: string
+        default: ""
+      enable_dockerhub:
+        description: "Additionally publish to Docker Hub as a secondary mirror (skipped if secrets are absent)"
+        required: false
+        type: boolean
+        default: true
+      dockerhub_namespace:
+        description: "Docker Hub namespace override (defaults to github.repository_owner)"
+        required: false
+        type: string
+        default: ""
+      dev_branch:
+        description: "Development branch that publishes dev-<sha> images"
+        required: false
+        type: string
+        default: "dev"
+      trivy_severity:
+        description: "Severities reported in Trivy JSON/SARIF output"
+        required: false
+        type: string
+        default: "HIGH,CRITICAL"
+      trivy_block_severity:
+        description: "Trivy severities that block v* tag publishes (set empty string to disable gating)"
+        required: false
+        type: string
+        default: "CRITICAL"
+      artifact_retention_days:
+        description: "Retention period in days for Trivy and SBOM workflow artifacts"
+        required: false
+        type: number
+        default: 30
+      test_command:
+        description: "Test command to run against the built image (receives TEST_IMAGE env var; set empty to skip)"
+        required: false
+        type: string
+        default: "./tests/run.sh"
+      require_tests:
+        description: "Fail if default ./tests/run.sh is missing"
+        required: false
+        type: boolean
+        default: false
+      shellcheck_files:
+        description: "Optional whitespace-separated list of shell files to lint (auto-discovers *.sh, entrypoint.sh, sshjumphost when empty)"
+        required: false
+        type: string
+        default: ""
+      extra_build_args:
+        description: "Optional newline-separated KEY=VALUE build arguments"
+        required: false
+        type: string
+        default: ""
+      sign_dev:
+        description: "Sign dev branch builds with Cosign in addition to v* release tags"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      DOCKERHUB_USERNAME:
+        description: "Docker Hub username (optional; required only when publishing to Docker Hub)"
+        required: false
+      DOCKERHUB_TOKEN:
+        description: "Docker Hub access token with Read & Write permissions"
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: container-publish-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Hadolint Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: ${{ inputs.dockerfile }}
+
+      - name: ShellCheck scripts
+        env:
+          SHELLCHECK_FILES: ${{ inputs.shellcheck_files }}
+        run: |
+          set -euo pipefail
+          files=()
+          if [ -n "${SHELLCHECK_FILES}" ]; then
+            read -r -a files <<< "${SHELLCHECK_FILES}"
+          else
+            while IFS= read -r -d '' f; do
+              files+=("$f")
+            done < <(find . \
+              -path './.git' -prune -o \
+              -type f \( -name '*.sh' -o -name 'entrypoint' -o -name 'sshjumphost' \) \
+              -print0 | sort -z)
+          fi
+
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No shell scripts found to lint."
+            exit 0
+          fi
+
+          echo "Running ShellCheck on: ${files[*]}"
+          shellcheck "${files[@]}"
+
+  build-test-scan:
+    name: Build, Test & Scan
+    needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Validate Dockerfile build checks
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          call: check
+
+      - name: Build local test & scan image (linux/amd64)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          tags: local-scan/${{ inputs.image_name }}:test
+          build-args: |
+            COMMIT_REF=${{ github.ref_name }}
+            COMMIT_HASH=${{ github.sha }}
+            BUILD_DATE=${{ github.event.head_commit.timestamp || 'unknown' }}
+            ${{ inputs.extra_build_args }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run repository tests
+        env:
+          TEST_IMAGE: local-scan/${{ inputs.image_name }}:test
+          TEST_COMMAND: ${{ inputs.test_command }}
+          REQUIRE_TESTS: ${{ inputs.require_tests }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TEST_COMMAND}" ]; then
+            echo "test_command is empty; skipping repository tests."
+            exit 0
+          fi
+
+          if [ "${TEST_COMMAND}" = "./tests/run.sh" ] && [ ! -f "./tests/run.sh" ]; then
+            if [ "${REQUIRE_TESTS}" = "true" ]; then
+              echo "::error::Required test runner ./tests/run.sh was not found."
+              exit 1
+            fi
+            echo "::warning::No ./tests/run.sh found; skipping repository tests."
+            exit 0
+          fi
+
+          bash -c "${TEST_COMMAND}"
+
+      - name: Cache Trivy database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            trivy-db-${{ runner.os }}-
+
+      - name: Run Trivy vulnerability scan (JSON)
+        id: scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local-scan/${{ inputs.image_name }}:test
+          format: json
+          output: trivy-results.json
+          scanners: vuln
+          severity: ${{ inputs.trivy_severity }}
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Convert Trivy report to SARIF
+        if: always() && steps.scan.outcome == 'success'
+        run: |
+          trivy convert \
+            --format sarif \
+            --output trivy-results.sarif \
+            trivy-results.json
+
+      - name: Upload Trivy SARIF to GitHub Security tab
+        if: >-
+          always() &&
+          hashFiles('trivy-results.sarif') != '' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@536ab0c99fbd83b27b9c6f24d10f81ff7ea9195b # v4.39.7
+        with:
+          sarif_file: trivy-results.sarif
+
+      - name: Upload Trivy SARIF artifact
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-sarif
+          path: trivy-results.sarif
+          retention-days: ${{ inputs.artifact_retention_days }}
+
+      - name: Upload Trivy JSON artifact
+        if: always() && hashFiles('trivy-results.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-json
+          path: trivy-results.json
+          retention-days: ${{ inputs.artifact_retention_days }}
+
+      - name: Generate CycloneDX SBOM
+        if: always() && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local-scan/${{ inputs.image_name }}:test
+          format: cyclonedx
+          output: sbom.cdx.json
+          skip-setup-trivy: true
+
+      - name: Upload CycloneDX SBOM artifact
+        if: always() && hashFiles('sbom.cdx.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: ${{ inputs.artifact_retention_days }}
+
+      - name: Enforce Trivy publish gate on release tags
+        if: startsWith(github.ref, 'refs/tags/v') && inputs.trivy_block_severity != ''
+        env:
+          TRIVY_BLOCK_SEVERITY: ${{ inputs.trivy_block_severity }}
+        run: |
+          trivy convert \
+            --format table \
+            --scanners vuln \
+            --severity "${TRIVY_BLOCK_SEVERITY}" \
+            --exit-code 1 \
+            trivy-results.json
+
+  publish-sign:
+    name: Publish, Sign & Attest
+    needs: build-test-scan
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref_name == inputs.dev_branch || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Classify release ref & configure registry targets
+        id: targets
+        env:
+          IMAGE_NAME: ${{ inputs.image_name }}
+          OWNER: ${{ github.repository_owner }}
+          ENABLE_GHCR: ${{ inputs.enable_ghcr }}
+          GHCR_NS: ${{ inputs.ghcr_namespace }}
+          ENABLE_DOCKERHUB: ${{ inputs.enable_dockerhub }}
+          DOCKERHUB_NS: ${{ inputs.dockerhub_namespace }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOK: ${{ secrets.DOCKERHUB_TOKEN }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          SIGN_DEV: ${{ inputs.sign_dev }}
+        run: |
+          set -euo pipefail
+
+          ghcr_ns="$(printf '%s' "${GHCR_NS:-$OWNER}" | tr '[:upper:]' '[:lower:]')"
+          dh_ns="$(printf '%s' "${DOCKERHUB_NS:-$OWNER}" | tr '[:upper:]' '[:lower:]')"
+          img_name="$(printf '%s' "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
+
+          has_ghcr="false"
+          ghcr_image=""
+          if [ "${ENABLE_GHCR}" = "true" ]; then
+            has_ghcr="true"
+            ghcr_image="ghcr.io/${ghcr_ns}/${img_name}"
+          fi
+
+          has_dockerhub="false"
+          dockerhub_image=""
+          if [ "${ENABLE_DOCKERHUB}" = "true" ] && [ -n "${DOCKERHUB_USER}" ] && [ -n "${DOCKERHUB_TOK}" ]; then
+            has_dockerhub="true"
+            dockerhub_image="docker.io/${dh_ns}/${img_name}"
+          elif [ "${ENABLE_DOCKERHUB}" = "true" ]; then
+            echo "::notice::Docker Hub secrets not set; skipping secondary Docker Hub publish."
+          fi
+
+          if [ "${has_ghcr}" != "true" ] && [ "${has_dockerhub}" != "true" ]; then
+            echo "::error::No target registries are enabled."
+            exit 1
+          fi
+
+          # Stable release tags match v<MAJOR>.<MINOR>.<PATCH>[+<YYYYMMDD><letter>]
+          # Pre-releases (e.g. v2.0.0-rc.1+20261220a) publish only their exact sanitized tag.
+          is_stable="false"
+          if [[ "${REF}" == refs/tags/v* ]] && [[ "${REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\+[0-9]{8}[a-z])?$ ]]; then
+            is_stable="true"
+          fi
+
+          should_sign="false"
+          if [[ "${REF}" == refs/tags/v* ]] || [ "${SIGN_DEV}" = "true" ]; then
+            should_sign="true"
+          fi
+
+          {
+            echo "has_ghcr=${has_ghcr}"
+            echo "ghcr_image=${ghcr_image}"
+            echo "has_dockerhub=${has_dockerhub}"
+            echo "dockerhub_image=${dockerhub_image}"
+            echo "is_stable=${is_stable}"
+            echo "should_sign=${should_sign}"
+            echo "images<<EOF"
+            [ "${has_ghcr}" = "true" ] && echo "${ghcr_image}"
+            [ "${has_dockerhub}" = "true" ] && echo "${dockerhub_image}"
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Set up QEMU (multi-arch only)
+        if: inputs.platforms != 'linux/amd64'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR (primary)
+        if: steps.targets.outputs.has_ghcr == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub (secondary)
+        if: steps.targets.outputs.has_dockerhub == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags & OCI labels)
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.targets.outputs.images }}
+          tags: |
+            type=ref,event=tag
+            type=semver,pattern=v{{major}}.{{minor}}.{{patch}},enable=${{ steps.targets.outputs.is_stable == 'true' }}
+            type=raw,value=latest,enable=${{ steps.targets.outputs.is_stable == 'true' }}
+            type=sha,prefix=dev-,enable=${{ github.ref_name == inputs.dev_branch }}
+          labels: |
+            org.opencontainers.image.version=${{ github.ref_name }}
+
+      - name: Build and push image with BuildKit provenance & SBOM
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          platforms: ${{ inputs.platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            COMMIT_REF=${{ github.ref_name }}
+            COMMIT_HASH=${{ github.sha }}
+            BUILD_DATE=${{ steps.meta.outputs.created }}
+            ${{ inputs.extra_build_args }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: mode=max
+          sbom: true
+
+      - name: Download CycloneDX SBOM artifact
+        if: steps.targets.outputs.should_sign == 'true' && steps.targets.outputs.has_ghcr == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-cyclonedx
+          path: .
+
+      - name: Attest SLSA build provenance (GHCR primary)
+        if: steps.targets.outputs.should_sign == 'true' && steps.targets.outputs.has_ghcr == 'true'
+        uses: actions/attest@301ef13337a760f38b9d363d3fb6739665bc7c32 # v4.2.0
+        with:
+          subject-name: ${{ steps.targets.outputs.ghcr_image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest CycloneDX SBOM (GHCR primary)
+        if: steps.targets.outputs.should_sign == 'true' && steps.targets.outputs.has_ghcr == 'true' && hashFiles('sbom.cdx.json') != ''
+        uses: actions/attest@301ef13337a760f38b9d363d3fb6739665bc7c32 # v4.2.0
+        with:
+          subject-name: ${{ steps.targets.outputs.ghcr_image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom.cdx.json
+          push-to-registry: true
+
+      - name: Install Cosign
+        if: steps.targets.outputs.should_sign == 'true'
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
+      - name: Sign image digest(s) with Sigstore Cosign (keyless OIDC)
+        if: steps.targets.outputs.should_sign == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          GHCR_IMAGE: ${{ steps.targets.outputs.ghcr_image }}
+          DOCKERHUB_IMAGE: ${{ steps.targets.outputs.dockerhub_image }}
+        run: |
+          set -euo pipefail
+          if [ -n "${GHCR_IMAGE}" ]; then
+            echo ":: Signing primary GHCR image ${GHCR_IMAGE}@${DIGEST}"
+            cosign sign --yes "${GHCR_IMAGE}@${DIGEST}"
+          fi
+          if [ -n "${DOCKERHUB_IMAGE}" ]; then
+            echo ":: Signing secondary Docker Hub image ${DOCKERHUB_IMAGE}@${DIGEST}"
+            cosign sign --yes "${DOCKERHUB_IMAGE}@${DIGEST}"
+          fi

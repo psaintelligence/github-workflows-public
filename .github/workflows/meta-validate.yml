@@ -19,6 +19,7 @@ jobs:
   validate:
     name: Validate YAML, actionlint & SHA Pinning
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -30,7 +31,7 @@ jobs:
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/repo:ro" \
             -w /repo \
-            docker.io/rhysd/actionlint:1.7.12
+            docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
       - name: Enforce 40-character commit SHA pinning on all external uses
         run: |

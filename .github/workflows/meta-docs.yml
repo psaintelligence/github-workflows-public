@@ -6,23 +6,34 @@ on:
     paths:
       - "docs/**"
       - "README.md"
-      - ".github/workflows/docs-mkdocs.yml"
+      - ".github/workflows/docs-zensical.yml"
+      - ".github/workflows/docs-zensical-build.yml"
       - ".github/workflows/meta-docs.yml"
   pull_request:
     branches: ["main"]
     paths:
       - "docs/**"
       - "README.md"
-      - ".github/workflows/docs-mkdocs.yml"
+      - ".github/workflows/docs-zensical.yml"
+      - ".github/workflows/docs-zensical-build.yml"
       - ".github/workflows/meta-docs.yml"
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
-  docs:
-    uses: ./.github/workflows/docs-mkdocs.yml
+  docs-build:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/docs-zensical-build.yml
     permissions:
-      contents: write
+      contents: read
+
+  docs-deploy:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/docs-zensical.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     with:
-      deploy: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+      deploy: true

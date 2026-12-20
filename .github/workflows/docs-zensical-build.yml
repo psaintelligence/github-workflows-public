@@ -1,0 +1,91 @@
+name: "Docs Zensical Build"
+
+on:
+  workflow_call:
+    inputs:
+      docs_dir:
+        description: "Relative path to the Zensical uv project directory"
+        type: string
+        required: false
+        default: "docs"
+      python_version:
+        description: "Python version to use for building docs"
+        type: string
+        required: false
+        default: "3.12"
+      strict:
+        description: "Run zensical build with --strict"
+        type: boolean
+        required: false
+        default: true
+    secrets:
+      GOOGLE_ANALYTICS_KEY:
+        description: "Optional Google Analytics measurement ID injected via a temporary zensical.toml overlay"
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: docs-zensical-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build Zensical Site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      UV_CACHE_DIR: /tmp/.uv-cache-docs-zensical
+      UV_LINK_MODE: copy
+      INPUT_DOCS_DIR: ${{ inputs.docs_dir }}
+      INPUT_STRICT: ${{ inputs.strict }}
+      GOOGLE_ANALYTICS_KEY: ${{ secrets.GOOGLE_ANALYTICS_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: "${{ inputs.docs_dir }}/uv.lock"
+
+      - name: Sync docs dependencies and build
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/.venvs/docs-zensical
+        run: |
+          set -euo pipefail
+          cd "${INPUT_DOCS_DIR}"
+          uv sync --locked
+
+          build_args=(--clean)
+          if [ "${INPUT_STRICT}" = "true" ]; then
+            build_args+=(--strict)
+          fi
+
+          if [ -n "${GOOGLE_ANALYTICS_KEY}" ]; then
+            tmp_config=".zensical.ci.toml"
+            trap 'rm -f "${tmp_config}"' EXIT
+            cp zensical.toml "${tmp_config}"
+            python3 - "${tmp_config}" <<'PY'
+          import json
+          import os
+          import sys
+
+          key = os.environ["GOOGLE_ANALYTICS_KEY"]
+          with open(sys.argv[1], "a", encoding="utf-8") as fh:
+              fh.write(f'\n[project.extra.analytics]\nprovider = "google"\nproperty = {json.dumps(key)}\n')
+          PY
+            build_args+=(-f "${tmp_config}")
+          fi
+
+          uv run zensical build "${build_args[@]}"

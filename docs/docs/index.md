@@ -12,9 +12,12 @@ GitHub Actions requires all `workflow_call` files to live directly in `.github/w
 | --- | --- | --- | --- |
 | `container` | `.github/workflows/container-publish.yml` | Lint (Hadolint + ShellCheck), build, test, Trivy scan/SARIF + CycloneDX SBOM, publish (GHCR primary + Docker Hub secondary), BuildKit provenance/SBOM, GitHub Artifact Attestations, and Sigstore Cosign keyless signing | [Container Workflows](container-workflows.md) |
 | `container` | `.github/workflows/container-dockerhub-description.yml` | Sync `README.md` and short description to Docker Hub on `main` updates | [Container Workflows](container-workflows.md) |
-| `docs` | `.github/workflows/docs-mkdocs.yml` | Isolated `uv` MkDocs-Material `--strict` build and optional GitHub Pages deployment | [Docs Workflows](docs-workflows.md) |
+| `docs` | `.github/workflows/docs-zensical.yml` | Isolated `uv` Zensical `--clean --strict` build and GitHub Pages artifact deployment (`actions/deploy-pages`) | [Docs Workflows](docs-workflows.md) |
+| `docs` | `.github/workflows/docs-zensical-build.yml` | Read-only isolated `uv` Zensical `--clean --strict` build verification (`contents: read`, fork-PR safe) | [Docs Workflows](docs-workflows.md) |
+| `docs` | `.github/workflows/docs-mkdocs.yml` | *(Deprecated — retained for `v1.x` compatibility)* Legacy MkDocs-Material build and `gh-pages` deployment | [Docs Workflows](docs-workflows.md) |
+| `docs` | `.github/workflows/docs-mkdocs-build.yml` | *(Deprecated — retained for `v1.x` compatibility)* Legacy read-only MkDocs-Material build verification | [Docs Workflows](docs-workflows.md) |
 | `meta` | `.github/workflows/meta-validate.yml` | Internal self-CI (`actionlint` + 40-char SHA-pin enforcement + flat layout check) | — |
-| `meta` | `.github/workflows/meta-docs.yml` | Self-CI caller building and publishing this documentation site | [Docs Workflows](docs-workflows.md) |
+| `meta` | `.github/workflows/meta-docs.yml` | Self-CI caller building and publishing this Zensical documentation site | [Docs Workflows](docs-workflows.md) |
 
 ## Pinning & Versioning Policy
 

@@ -1,3 +1,5 @@
 docs/site/
+docs/.cache/
 .venv/
 .DS_Store
+.idea

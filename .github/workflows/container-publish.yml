@@ -73,7 +73,7 @@ on:
         type: boolean
         default: false
       shellcheck_files:
-        description: "Optional whitespace-separated list of shell files to lint (auto-discovers *.sh, entrypoint.sh, sshjumphost when empty)"
+        description: "Optional whitespace-separated list of shell files to lint (auto-discovers *.sh and entrypoint when empty)"
         required: false
         type: string
         default: ""
@@ -98,16 +98,47 @@ on:
 permissions: {}
 
 concurrency:
-  group: container-publish-${{ github.repository }}-${{ github.ref }}
+  group: container-publish-${{ github.workflow }}-${{ inputs.image_name }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
+      - name: Validate Trivy severity inputs
+        env:
+          TRIVY_SEVERITY: ${{ inputs.trivy_severity }}
+          TRIVY_BLOCK_SEVERITY: ${{ inputs.trivy_block_severity }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TRIVY_BLOCK_SEVERITY}" ]; then
+            exit 0
+          fi
+
+          IFS=',' read -r -a scan_sevs <<< "${TRIVY_SEVERITY}"
+          IFS=',' read -r -a block_sevs <<< "${TRIVY_BLOCK_SEVERITY}"
+
+          for raw_block in "${block_sevs[@]}"; do
+            block="$(printf '%s' "${raw_block}" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+            [ -z "${block}" ] && continue
+            found="false"
+            for raw_scan in "${scan_sevs[@]}"; do
+              scan="$(printf '%s' "${raw_scan}" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+              if [ "${block}" = "${scan}" ]; then
+                found="true"
+                break
+              fi
+            done
+            if [ "${found}" != "true" ]; then
+              echo "::error::trivy_block_severity (${TRIVY_BLOCK_SEVERITY}) includes '${block}', which is not present in trivy_severity (${TRIVY_SEVERITY})."
+              exit 1
+            fi
+          done
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -129,7 +160,7 @@ jobs:
               files+=("$f")
             done < <(find . \
               -path './.git' -prune -o \
-              -type f \( -name '*.sh' -o -name 'entrypoint' -o -name 'sshjumphost' \) \
+              -type f \( -name '*.sh' -o -name 'entrypoint' \) \
               -print0 | sort -z)
           fi
 
@@ -145,12 +176,22 @@ jobs:
     name: Build, Test & Scan
     needs: lint
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      build_date: ${{ steps.build-meta.outputs.build_date }}
     permissions:
       contents: read
       security-events: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compute deterministic build timestamp
+        id: build-meta
+        run: |
+          set -euo pipefail
+          build_date="$(TZ=UTC0 git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)"
+          echo "build_date=${build_date}" >> "${GITHUB_OUTPUT}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -174,7 +215,7 @@ jobs:
           build-args: |
             COMMIT_REF=${{ github.ref_name }}
             COMMIT_HASH=${{ github.sha }}
-            BUILD_DATE=${{ github.event.head_commit.timestamp || 'unknown' }}
+            BUILD_DATE=${{ steps.build-meta.outputs.build_date }}
             ${{ inputs.extra_build_args }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -202,11 +243,17 @@ jobs:
 
           bash -c "${TEST_COMMAND}"
 
+      - name: Compute UTC date for Trivy DB cache key
+        id: trivy-date
+        run: |
+          set -euo pipefail
+          echo "date=$(date -u +%Y-%m-%d)" >> "${GITHUB_OUTPUT}"
+
       - name: Cache Trivy database
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/trivy
-          key: trivy-db-${{ runner.os }}-${{ github.run_id }}
+          key: trivy-db-${{ runner.os }}-${{ steps.trivy-date.outputs.date }}
           restore-keys: |
             trivy-db-${{ runner.os }}-
 
@@ -225,6 +272,7 @@ jobs:
       - name: Convert Trivy report to SARIF
         if: always() && steps.scan.outcome == 'success'
         run: |
+          set -euo pipefail
           trivy convert \
             --format sarif \
             --output trivy-results.sarif \
@@ -273,10 +321,11 @@ jobs:
           retention-days: ${{ inputs.artifact_retention_days }}
 
       - name: Enforce Trivy publish gate on release tags
-        if: startsWith(github.ref, 'refs/tags/v') && inputs.trivy_block_severity != ''
+        if: startsWith(github.ref, 'refs/tags/v') && inputs.trivy_block_severity != '' && steps.scan.outcome == 'success'
         env:
           TRIVY_BLOCK_SEVERITY: ${{ inputs.trivy_block_severity }}
         run: |
+          set -euo pipefail
           trivy convert \
             --format table \
             --scanners vuln \
@@ -289,8 +338,9 @@ jobs:
     needs: build-test-scan
     if: >-
       github.event_name != 'pull_request' &&
-      (github.ref_name == inputs.dev_branch || startsWith(github.ref, 'refs/tags/v'))
+      (github.ref == format('refs/heads/{0}', inputs.dev_branch) || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -398,7 +448,7 @@ jobs:
             type=ref,event=tag
             type=semver,pattern=v{{major}}.{{minor}}.{{patch}},enable=${{ steps.targets.outputs.is_stable == 'true' }}
             type=raw,value=latest,enable=${{ steps.targets.outputs.is_stable == 'true' }}
-            type=sha,prefix=dev-,enable=${{ github.ref_name == inputs.dev_branch }}
+            type=sha,prefix=dev-,enable=${{ github.ref == format('refs/heads/{0}', inputs.dev_branch) }}
           labels: |
             org.opencontainers.image.version=${{ github.ref_name }}
 
@@ -415,7 +465,7 @@ jobs:
           build-args: |
             COMMIT_REF=${{ github.ref_name }}
             COMMIT_HASH=${{ github.sha }}
-            BUILD_DATE=${{ steps.meta.outputs.created }}
+            BUILD_DATE=${{ needs.build-test-scan.outputs.build_date }}
             ${{ inputs.extra_build_args }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

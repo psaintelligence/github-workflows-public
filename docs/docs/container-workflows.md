@@ -12,13 +12,18 @@ Documentation for `.github/workflows/container-publish.yml` and `.github/workflo
 
 ### Tagging & Release Behavior
 - **Pull requests (`main`, `dev`) & pushes to `main`:** Runs `lint` and `build-test-scan` only (never pushes images).
-- **Pushes to `dev` (`dev_branch`):** Publishes `dev-<short-sha>`. Not signed by default (`sign_dev: false`).
+- **Pushes to `dev` (`dev_branch`):** Matches `refs/heads/<dev_branch>` explicitly (tags named after `dev_branch` do not trigger dev publishing) and publishes `dev-<short-sha>`. Not signed by default (`sign_dev: false`).
 - **Release tags (`vX.Y.Z+YYYYMMDDa` or `vX.Y.Z`):** Enforces the Trivy `CRITICAL` gate, publishes **all three** OCI tags, signs the digest with Sigstore Cosign (OIDC), and attaches GitHub Artifact Attestations (SLSA provenance + CycloneDX SBOM) to the GHCR primary digest:
   - `v1.2.3-20261220a` — immutable build tag (`+` sanitized to `-` per OCI tag rules)
   - `v1.2.3` — moving patch tag (advances when `v1.2.3+20261221a` is cut after a base-image security update)
   - `latest` — moving latest release tag
 - **Pre-release tags** (e.g. `v2.0.0-rc.1+20261220a`): Publishes **only** `v2.0.0-rc.1-20261220a` so `latest` and `v2.0.0` are never overwritten.
 - **OCI Version Label:** `org.opencontainers.image.version` preserves the exact Git tag (e.g. `v1.2.3+20261220a`).
+
+### Scanning, SBOM Scope & Linting Details
+- **Trivy `ignore-unfixed: true`:** Vulnerability scanning runs with `ignore-unfixed: true`, so only vulnerabilities with an available upstream fix are reported in SARIF/JSON outputs and evaluated by the `trivy_block_severity` release gate. The workflow validates up front in `lint` that every severity in `trivy_block_severity` is included in `trivy_severity`.
+- **Multi-arch SBOM scope:** The Trivy CycloneDX SBOM workflow artifact (`sbom-cyclonedx`) and GitHub CycloneDX SBOM attestation (`actions/attest`) are generated from the local `linux/amd64` scan image. When multi-arch `platforms` are configured (e.g. `linux/amd64,linux/arm64`), BuildKit's native `sbom: true` and `provenance: mode=max` attach per-platform SPDX SBOMs and SLSA provenance attestations to every pushed platform manifest in the OCI index.
+- **ShellCheck auto-discovery:** When `shellcheck_files` is empty, `lint` automatically discovers `*.sh` and `entrypoint` files across the repository (excluding `.git`). Pass `shellcheck_files` explicitly to lint extensionless shell scripts with other names.
 
 ### Caller Example (`.github/workflows/docker-publish.yml`)
 
@@ -74,7 +79,7 @@ jobs:
 | `artifact_retention_days` | number | No | `30` | Artifact retention in days |
 | `test_command` | string | No | `./tests/run.sh` | Test command receiving `TEST_IMAGE` env var (empty skips) |
 | `require_tests` | boolean | No | `false` | Fail when default `./tests/run.sh` is absent |
-| `shellcheck_files` | string | No | `""` | Whitespace-separated shell scripts (auto-discovers when empty) |
+| `shellcheck_files` | string | No | `""` | Whitespace-separated shell scripts (auto-discovers `*.sh` and `entrypoint` when empty) |
 | `extra_build_args` | string | No | `""` | Newline-separated `KEY=VALUE` build args |
 | `sign_dev` | boolean | No | `false` | Also sign `dev` builds with Cosign & attestations |
 

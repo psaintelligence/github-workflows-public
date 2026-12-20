@@ -12,9 +12,12 @@ GitHub Actions requires all `workflow_call` files to live directly in `.github/w
 | --- | --- | --- | --- |
 | `container` | `.github/workflows/container-publish.yml` | Lint (Hadolint + ShellCheck), build, test, Trivy scan/SARIF + CycloneDX SBOM, publish (GHCR primary + Docker Hub secondary), BuildKit provenance/SBOM, GitHub Artifact Attestations, and Sigstore Cosign keyless signing | [docs/docs/container-workflows.md](docs/docs/container-workflows.md) |
 | `container` | `.github/workflows/container-dockerhub-description.yml` | Sync `README.md` and short description to Docker Hub on `main` updates | [docs/docs/container-workflows.md](docs/docs/container-workflows.md) |
-| `docs` | `.github/workflows/docs-mkdocs.yml` | Isolated `uv` MkDocs-Material `--strict` build and optional GitHub Pages deployment | [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) |
-| `meta` | `.github/workflows/meta-validate.yml` | Internal self-CI (`actionlint` + 40-char SHA-pin enforcement) | — |
-| `meta` | `.github/workflows/meta-docs.yml` | Self-CI caller building and publishing this documentation site | [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) |
+| `docs` | `.github/workflows/docs-zensical.yml` | Isolated `uv` Zensical `--clean --strict` build and GitHub Pages artifact deployment (`actions/deploy-pages`) | [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) |
+| `docs` | `.github/workflows/docs-zensical-build.yml` | Read-only isolated `uv` Zensical `--clean --strict` build verification (`contents: read`, fork-PR safe) | [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) |
+| `docs` | `.github/workflows/docs-mkdocs.yml` | *(Deprecated — retained for `v1.x` compatibility)* Legacy MkDocs-Material build and `gh-pages` deployment | [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) |
+| `docs` | `.github/workflows/docs-mkdocs-build.yml` | *(Deprecated — retained for `v1.x` compatibility)* Legacy read-only MkDocs-Material build verification | [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) |
+| `meta` | `.github/workflows/meta-validate.yml` | Internal self-CI (`actionlint` + 40-char SHA-pin enforcement + flat layout check; local mirror via `make validate`) | — |
+| `meta` | `.github/workflows/meta-docs.yml` | Self-CI caller building and publishing this Zensical documentation site | [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) |
 
 Future non-Docker domains (`python-*`, `go-*`, `node-*`, `security-*`) follow the same `<domain>-<action>.yml` naming convention.
 
@@ -30,7 +33,7 @@ Future non-Docker domains (`python-*`, `go-*`, `node-*`, `security-*`) follow th
 
 ## Quick Start (Container Repositories)
 
-See [docs/docs/container-workflows.md](docs/docs/container-workflows.md) for complete caller examples, input/secret reference tables, `vX.Y.Z+YYYYMMDDa` tag behavior, and image verification commands (`gh attestation verify` and `cosign verify`), and [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) for the reusable MkDocs-Material workflow.
+See [docs/docs/container-workflows.md](docs/docs/container-workflows.md) for complete caller examples, input/secret reference tables, `vX.Y.Z+YYYYMMDDa` tag behavior, and image verification commands (`gh attestation verify` and `cosign verify`), and [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) for the reusable Zensical documentation workflows.
 
 ## License
 

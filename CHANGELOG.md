@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-20
+
+### Added
+- **docs:** `docs-zensical.yml` — reusable isolated-`uv` Zensical (`zensical build --clean --strict`) and GitHub Pages artifact deployment workflow (`actions/configure-pages`, `actions/upload-pages-artifact`, `actions/deploy-pages`, single build, optional temporary-config `GOOGLE_ANALYTICS_KEY` overlay).
+- **docs:** `docs-zensical-build.yml` — dedicated read-only (`permissions: contents: read`) reusable Zensical build verification workflow for build-only callers, pre-release repositories, and fork pull requests.
+- **docs:** `docs-mkdocs-build.yml` — dedicated read-only (`permissions: contents: read`) legacy MkDocs-Material build workflow for `v1.x` compatibility on build-only callers and fork pull requests.
+- **meta:** `make validate` target in `Makefile` mirroring `meta-validate.yml` (flat `.github/workflows/` check, 40-character SHA-pin enforcement, and digest-pinned `actionlint`).
+
+### Changed
+- **docs:** Migrated this repository's own documentation site from MkDocs-Material (`docs/mkdocs.yml`) to Zensical (`docs/zensical.toml`, `docs/pyproject.toml` with `zensical>=0.1.5`, `docs/uv.lock`, `Makefile` `docs-build`/`docs-serve`, `.gitignore` adding `docs/.cache/`).
+- **docs:** Marked `docs-mkdocs.yml` and `docs-mkdocs-build.yml` as deprecated in comments and documentation while keeping them intact for `v1.x` backwards compatibility; hardened `docs-mkdocs.yml` with mutually exclusive `build`/`deploy` jobs (avoiding duplicate builds when `deploy: true`), scoped `${{ inputs.docs_dir }}/uv.lock` cache glob, `${{ runner.temp }}/.venvs/docs-mkdocs`, `persist-credentials: false` on read-only checkouts, and explicit `github-actions[bot]` git identity before `mkdocs gh-deploy`.
+- **meta:** Updated `meta-docs.yml` to run `docs-zensical-build.yml` on pull requests (`contents: read`) and `docs-zensical.yml` on pushes/manual dispatches (`contents: read`, `pages: write`, `id-token: write`).
+- **meta:** Pinned `docker.io/rhysd/actionlint:1.7.12` in `meta-validate.yml` to its immutable `@sha256:` OCI index digest.
+- **all:** Added explicit `timeout-minutes` to all jobs in `container-publish.yml`, `container-dockerhub-description.yml`, `meta-validate.yml`, `docs-mkdocs-build.yml`, `docs-zensical.yml`, and `docs-zensical-build.yml`.
+- **docs:** Updated `README.md`, `docs/docs/index.md`, `docs/docs/docs-workflows.md` (including GitHub Pages **Source: GitHub Actions** setup), and `docs/docs/container-workflows.md` (documenting `ignore-unfixed: true`, multi-arch SBOM scope, and ShellCheck auto-discovery).
+
+### Fixed
+- **container:** Removed single-repo `sshjumphost` hardcode from ShellCheck auto-discovery in `container-publish.yml` and aligned the `shellcheck_files` input description (`*.sh` and `entrypoint`).
+- **container:** Scoped `container-publish.yml` `concurrency.group` to include `${{ github.workflow }}` and `${{ inputs.image_name }}` so multi-image repositories do not cancel each other.
+- **container:** Matched `dev_branch` strictly against `refs/heads/<dev_branch>` (`format('refs/heads/{0}', inputs.dev_branch)`) so tags sharing the dev branch name cannot trigger dev publishing.
+- **container:** Replaced per-run `github.run_id` Trivy DB cache key with a daily UTC date key (`trivy-db-<os>-YYYY-MM-DD`) to prevent cache thrashing.
+- **container:** Added `set -euo pipefail` to Trivy convert/gate steps, guarded the release gate with `steps.scan.outcome == 'success'`, and added fail-fast validation ensuring `trivy_block_severity` is a subset of `trivy_severity`.
+- **container:** Unified deterministic `BUILD_DATE` (UTC commit timestamp via job output) between `build-test-scan` and `publish-sign` to prevent BuildKit layer cache invalidation.
+
 ## [1.0.0] - 2026-12-20
 
 ### Added

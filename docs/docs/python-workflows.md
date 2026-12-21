@@ -51,14 +51,101 @@ jobs:
       smoke_cli: "my-cli --version"
 ```
 
-## `python-publish.yml`
+## Recommended PyPI Trusted Publishing Pattern (`python-build.yml` + inline `publish-pypi` + `python-release.yml`)
 
-Split, least-privilege release workflow triggered on `v*` tags:
+!!! warning "PyPI Trusted Publishing & Reusable Workflows"
+    PyPI does **not** support GitHub Actions reusable workflows (`workflow_call`) for OIDC Trusted Publishing: GitHub sets the OIDC `job_workflow_ref` claim to the called reusable workflow instead of the caller's `publish.yml`, causing PyPI to reject the exchange with `invalid-publisher`.
 
-1. `tag-alignment` (`contents: read`): validates `refs/tags/vX.Y.Z` matches `__version__` in `version_file` via regex (no package import).
-2. `build` (`contents: read`): builds wheel/sdist into `dist/packages/`, generates `dist/SHA256SUMS.txt`, optionally generates `dist/sbom.cdx.json` via `anchore/sbom-action`, and stages `dist/release/`.
-3. `publish-pypi` (`id-token: write` only): publishes to PyPI via OIDC Trusted Publishing *before* creating the GitHub Release.
-4. `github-release` (`id-token: write`, `attestations: write`, `contents: write`): attests build provenance and CycloneDX SBOM, then publishes the GitHub Release with `dist/release/*`.
+    Keep only the short `publish-pypi` job inline inside your repository's `publish.yml`, and reuse `python-test.yml`, `python-build.yml`, and `python-release.yml` for everything else.
+
+### `python-build.yml`
+
+Verifies `refs/tags/vX.Y.Z` matches `__version__` via regex (no package import), builds wheel/sdist into `dist/packages/`, generates `dist/SHA256SUMS.txt`, optionally generates `dist/sbom.cdx.json` via `anchore/sbom-action`, stages `dist/release/`, and uploads the artifact (`contents: read`).
+
+| Input | Type | Default | Description |
+| --- | --- | --- | --- |
+| `version_file` | `string` | *(required)* | File containing `__version__ = "X.Y.Z"` |
+| `python_version` | `string` | `"3.12"` | Python version used to build distributions |
+| `generate_sbom` | `boolean` | `true` | Generate CycloneDX SBOM (`dist/sbom.cdx.json`) |
+| `artifact_name` | `string` | `"release-dist"` | Uploaded artifact name |
+
+### `python-release.yml`
+
+Downloads the staged artifact from `python-build.yml`, optionally generates GitHub Artifact Attestations (SLSA provenance and CycloneDX SBOM), and creates the GitHub Release (`id-token: write`, `attestations: write`, `contents: write`).
+
+| Input | Type | Default | Description |
+| --- | --- | --- | --- |
+| `artifact_name` | `string` | `"release-dist"` | Uploaded artifact name from `python-build.yml` |
+| `generate_sbom` | `boolean` | `true` | Attest `dist/sbom.cdx.json` when `attest_provenance` is `true` |
+| `attest_provenance` | `boolean` | `true` | Attach GitHub SLSA provenance and SBOM attestations |
+
+### Caller Example (PyPI Trusted Publishing)
+
+```yaml
+name: publish
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: "Test suite (reusable)"
+    uses: psaintelligence/github-workflows-public/.github/workflows/python-test.yml@<40-char-sha> # v1.3.0
+    permissions:
+      contents: read
+    with:
+      coverage_package: my_package
+
+  build:
+    name: "Build, Checksum & SBOM"
+    needs: [tests]
+    uses: psaintelligence/github-workflows-public/.github/workflows/python-build.yml@<40-char-sha> # v1.3.0
+    permissions:
+      contents: read
+    with:
+      version_file: src/my_package/__init__.py
+
+  publish-pypi:
+    name: "Publish to PyPI (OIDC)"
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Publish package to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/packages/
+
+  github-release:
+    name: "Attest & Create GitHub Release"
+    needs: [build, publish-pypi]
+    uses: psaintelligence/github-workflows-public/.github/workflows/python-release.yml@<40-char-sha> # v1.3.0
+    permissions:
+      id-token: write
+      attestations: write
+      contents: write
+```
+
+## `python-publish.yml` *(Retained for `v1.x` compatibility)*
+
+All-in-one release workflow for non-PyPI / GitHub-Release-only callers (`publish_pypi: false`). **Do not use `publish_pypi: true` with PyPI OIDC Trusted Publishing** — PyPI rejects reusable-workflow `job_workflow_ref` claims; use the composable `python-build.yml` + inline `publish-pypi` + `python-release.yml` pattern above instead.
 
 ### Inputs
 

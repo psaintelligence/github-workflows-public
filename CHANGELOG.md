@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-21
+
+### Added
+- **python:** `python-build.yml` — composable tag-alignment, `uv build`, `SHA256SUMS.txt`, optional CycloneDX SBOM, and staged artifact upload workflow (`contents: read`).
+- **python:** `python-release.yml` — composable artifact download, optional SLSA provenance + SBOM attestation, and GitHub Release workflow (`id-token: write`, `attestations: write`, `contents: write`).
+
+### Changed
+- **docs:** Documented the composable `python-build.yml` + inline OIDC `publish-pypi` + `python-release.yml` pattern for PyPI Trusted Publishing (required because PyPI rejects reusable-workflow `job_workflow_ref` OIDC claims). Kept `python-publish.yml` intact for `v1.x` backwards compatibility.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

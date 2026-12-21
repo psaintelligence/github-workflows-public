@@ -1,0 +1,121 @@
+name: "Python Build"
+
+on:
+  workflow_call:
+    inputs:
+      version_file:
+        description: "Path to the file containing __version__ = 'X.Y.Z' (verified against the pushed vX.Y.Z tag)"
+        type: string
+        required: true
+      python_version:
+        description: "Python version used to build release distributions"
+        type: string
+        required: false
+        default: "3.12"
+      generate_sbom:
+        description: "Generate a CycloneDX SBOM (dist/sbom.cdx.json)"
+        type: boolean
+        required: false
+        default: true
+      artifact_name:
+        description: "Name of the uploaded build artifact consumed by publish-pypi and python-release"
+        type: string
+        required: false
+        default: "release-dist"
+
+permissions: {}
+
+concurrency:
+  group: python-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag-alignment:
+    name: "Verify tag == __version__"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      INPUT_VERSION_FILE: ${{ inputs.version_file }}
+      TAG_REF: ${{ github.ref }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Verify git tag matches package version
+        run: |
+          set -euo pipefail
+          tag_version="${TAG_REF#refs/tags/v}"
+          pkg_version="$(python -c "import os, pathlib, re; path = pathlib.Path(os.environ['INPUT_VERSION_FILE']); text = path.read_text(encoding='utf-8'); m = re.search(r'^__version__\s*=\s*[\"\x27]([^\"\x27]+)[\"\x27]', text, re.M); assert m, f'__version__ not found in {path}'; print(m.group(1))")"
+          echo "Tag version: ${tag_version}"
+          echo "Package version: ${pkg_version}"
+          if [ "${tag_version}" != "${pkg_version}" ]; then
+            echo "::error::Pushed git tag '${tag_version}' does not match package version '${pkg_version}' in ${INPUT_VERSION_FILE}"
+            exit 1
+          fi
+
+  build:
+    name: "Build, Checksum & SBOM"
+    needs: [tag-alignment]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      UV_LINK_MODE: copy
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Build package and checksums
+        run: |
+          set -euo pipefail
+          uv build --out-dir dist/packages
+          (cd dist/packages && sha256sum -- ./*.whl ./*.tar.gz > ../SHA256SUMS.txt)
+
+      - name: Generate CycloneDX SBOM
+        if: ${{ inputs.generate_sbom }}
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/sbom.cdx.json
+          upload-artifact: false
+
+      - name: Stage release files
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          cp dist/packages/*.whl dist/packages/*.tar.gz dist/SHA256SUMS.txt dist/release/
+          if [ -f dist/sbom.cdx.json ]; then
+            cp dist/sbom.cdx.json dist/release/
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: dist

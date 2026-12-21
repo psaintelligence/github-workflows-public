@@ -26,6 +26,7 @@ GitHub Actions requires all `workflow_call` files to live directly in `.github/w
 | `docs` | `.github/workflows/docs-mkdocs.yml` | *(Deprecated — retained for `v1.x` compatibility)* Legacy MkDocs-Material build and `gh-pages` deployment | [Docs Workflows](docs-workflows.md) |
 | `docs` | `.github/workflows/docs-mkdocs-build.yml` | *(Deprecated — retained for `v1.x` compatibility)* Legacy read-only MkDocs-Material build verification | [Docs Workflows](docs-workflows.md) |
 | `meta` | `.github/workflows/meta-validate.yml` | Internal self-CI (`actionlint` + 40-char SHA-pin enforcement + flat layout check) | — |
+| `meta` | `.github/workflows/meta-release.yml` | Validates workflows and creates a GitHub Release with generated release notes on `v*` tags | — |
 | `meta` | `.github/workflows/meta-docs.yml` | Self-CI caller building and publishing this Zensical documentation site | [Docs Workflows](docs-workflows.md) |
 
 ## Pinning & Versioning Policy

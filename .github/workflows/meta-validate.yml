@@ -7,13 +7,14 @@ on:
   push:
     branches:
       - main
+  workflow_call:
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: meta-validate-${{ github.ref }}
-  cancel-in-progress: true
+  group: meta-validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:

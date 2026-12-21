@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-21
+
+### Added
+- **meta:** `meta-release.yml` — validates workflows via `meta-validate.yml` and creates a GitHub Release with generated release notes on `v*` tags.
+
+### Changed
+- **meta:** Enabled `workflow_call` and workflow-scoped concurrency on `meta-validate.yml`.
+
 ## [1.3.0] - 2026-12-21
 
 ### Added

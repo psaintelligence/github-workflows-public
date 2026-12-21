@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="PSA Intelligence GitHub Workflows logo">
+  <path d="M 42 64 H 56 C 68 64 68 36 84 36" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 42 64 H 56 C 68 64 68 92 84 92" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="28" cy="64" r="14" fill="none" stroke="#ffffff" stroke-width="9" />
+  <circle cx="98" cy="36" r="14" fill="none" stroke="#ffffff" stroke-width="9" />
+  <circle cx="98" cy="92" r="14" fill="none" stroke="#ffffff" stroke-width="9" />
+</svg>

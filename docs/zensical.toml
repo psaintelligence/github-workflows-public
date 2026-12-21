@@ -23,6 +23,8 @@ nav = [
 [project.theme]
 variant = "classic"
 language = "en"
+logo = "assets/img/workflows-logo.svg"
+favicon = "assets/img/workflows-favicon.svg"
 features = [
   "navigation.expand",
   "navigation.top",

@@ -1,0 +1,197 @@
+name: "Python Publish"
+
+on:
+  workflow_call:
+    inputs:
+      version_file:
+        description: "Path to the file containing __version__ = 'X.Y.Z' (verified against the pushed vX.Y.Z tag)"
+        type: string
+        required: true
+      python_version:
+        description: "Python version used to build release distributions"
+        type: string
+        required: false
+        default: "3.12"
+      pypi_environment:
+        description: "GitHub Environment name configured for PyPI OIDC Trusted Publishing"
+        type: string
+        required: false
+        default: "pypi"
+      publish_pypi:
+        description: "Publish built distributions to PyPI via OIDC Trusted Publishing"
+        type: boolean
+        required: false
+        default: true
+      create_github_release:
+        description: "Create a GitHub Release with built distributions, checksums, and optional SBOM"
+        type: boolean
+        required: false
+        default: true
+      generate_sbom:
+        description: "Generate a CycloneDX SBOM (dist/sbom.cdx.json) and attest it when attest_provenance is true"
+        type: boolean
+        required: false
+        default: true
+      attest_provenance:
+        description: "Generate GitHub Artifact Attestations for build provenance (and SBOM when enabled)"
+        type: boolean
+        required: false
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: python-publish-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag-alignment:
+    name: "Verify tag == __version__"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      INPUT_VERSION_FILE: ${{ inputs.version_file }}
+      TAG_REF: ${{ github.ref }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Verify git tag matches package version
+        run: |
+          set -euo pipefail
+          tag_version="${TAG_REF#refs/tags/v}"
+          pkg_version="$(python -c "import os, pathlib, re; path = pathlib.Path(os.environ['INPUT_VERSION_FILE']); text = path.read_text(encoding='utf-8'); m = re.search(r'^__version__\s*=\s*[\"\x27]([^\"\x27]+)[\"\x27]', text, re.M); assert m, f'__version__ not found in {path}'; print(m.group(1))")"
+          echo "Tag version: ${tag_version}"
+          echo "Package version: ${pkg_version}"
+          if [ "${tag_version}" != "${pkg_version}" ]; then
+            echo "::error::Pushed git tag '${tag_version}' does not match package version '${pkg_version}' in ${INPUT_VERSION_FILE}"
+            exit 1
+          fi
+
+  build:
+    name: "Build, Checksum & SBOM"
+    needs: [tag-alignment]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      UV_LINK_MODE: copy
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Build package and checksums
+        run: |
+          set -euo pipefail
+          uv build --out-dir dist/packages
+          (cd dist/packages && sha256sum -- ./*.whl ./*.tar.gz > ../SHA256SUMS.txt)
+
+      - name: Generate CycloneDX SBOM
+        if: ${{ inputs.generate_sbom }}
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/sbom.cdx.json
+          upload-artifact: false
+
+      - name: Stage release files
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          cp dist/packages/*.whl dist/packages/*.tar.gz dist/SHA256SUMS.txt dist/release/
+          if [ -f dist/sbom.cdx.json ]; then
+            cp dist/sbom.cdx.json dist/release/
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist
+
+  publish-pypi:
+    name: "Publish to PyPI (OIDC)"
+    needs: [build]
+    if: ${{ inputs.publish_pypi }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.pypi_environment }}
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Publish package to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/packages/
+
+  github-release:
+    name: "Attest & Create GitHub Release"
+    needs: [build, publish-pypi]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.publish-pypi.result == 'success' || needs.publish-pypi.result == 'skipped') && inputs.create_github_release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+      contents: write
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Attest build provenance
+        if: ${{ inputs.attest_provenance }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist/packages/*"
+
+      - name: Attest CycloneDX SBOM
+        if: ${{ inputs.attest_provenance && inputs.generate_sbom }}
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: "dist/packages/*"
+          sbom-path: "dist/sbom.cdx.json"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: dist/release/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -13,6 +13,8 @@ nav = [
   { "GitHub Workflows" = [
     { "Home" = "index.md" },
     { "Container Workflows" = "container-workflows.md" },
+    { "Python Workflows" = "python-workflows.md" },
+    { "Security Workflows" = "security-workflows.md" },
     { "Docs Workflows" = "docs-workflows.md" },
     { "License" = "license.md" },
   ] },

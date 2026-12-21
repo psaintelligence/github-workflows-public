@@ -16,6 +16,9 @@ GitHub Actions requires all `workflow_call` files to live directly in `.github/w
 | --- | --- | --- | --- |
 | `container` | `.github/workflows/container-publish.yml` | Lint (Hadolint + ShellCheck), build, test, Trivy scan/SARIF + CycloneDX SBOM, publish (GHCR primary + Docker Hub secondary), BuildKit provenance/SBOM, GitHub Artifact Attestations, and Sigstore Cosign keyless signing | [Container Workflows](container-workflows.md) |
 | `container` | `.github/workflows/container-dockerhub-description.yml` | Sync `README.md` and short description to Docker Hub on `main` updates | [Container Workflows](container-workflows.md) |
+| `python` | `.github/workflows/python-test.yml` | Reusable `uv` Python matrix (`ruff`, typecheck, `pytest`, optional coverage), macOS/Windows matrix, and wheel/CLI smoke test | [Python Workflows](python-workflows.md) |
+| `python` | `.github/workflows/python-publish.yml` | Split least-privilege release workflow: tag alignment, build, `SHA256SUMS.txt`, CycloneDX SBOM, OIDC PyPI publish, SLSA/SBOM attestations, and GitHub Release | [Python Workflows](python-workflows.md) |
+| `security` | `.github/workflows/security-python.yml` | Trivy filesystem vulnerability scan, CodeQL Python analysis, and OSSF Scorecard (non-PR) | [Security Workflows](security-workflows.md) |
 | `docs` | `.github/workflows/docs-zensical.yml` | Isolated `uv` Zensical `--clean --strict` build and GitHub Pages artifact deployment (`actions/deploy-pages`) | [Docs Workflows](docs-workflows.md) |
 | `docs` | `.github/workflows/docs-zensical-build.yml` | Read-only isolated `uv` Zensical `--clean --strict` build verification (`contents: read`, fork-PR safe) | [Docs Workflows](docs-workflows.md) |
 | `docs` | `.github/workflows/docs-mkdocs.yml` | *(Deprecated — retained for `v1.x` compatibility)* Legacy MkDocs-Material build and `gh-pages` deployment | [Docs Workflows](docs-workflows.md) |

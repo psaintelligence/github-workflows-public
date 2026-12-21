@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
+### Added
+- **python:** `python-test.yml` — reusable `uv` Python test matrix (`ruff`, typecheck, `pytest`, optional coverage), optional macOS/Windows cross-platform matrix, and optional throwaway-venv wheel/CLI smoke test.
+- **python:** `python-publish.yml` — split least-privilege release workflow: regex tag-to-`__version__` verification, `uv build`, `SHA256SUMS.txt`, optional CycloneDX SBOM (`anchore/sbom-action`), OIDC PyPI Trusted Publishing (before GitHub Release), optional SLSA provenance + SBOM attestations, and GitHub Release creation with staged `dist/release/*`.
+- **security:** `security-python.yml` — reusable Trivy filesystem vulnerability scan, CodeQL Python analysis, and OSSF Scorecard (non-PR events, SARIF upload).
+- **docs:** Added `docs/docs/python-workflows.md` and `docs/docs/security-workflows.md`; updated `docs/zensical.toml`, `README.md`, and `docs/docs/index.md`.
+
+### Changed
+- **ci:** Bumped `astral-sh/setup-uv` to `v10.4.2`, added 14-day Dependabot `cooldown`, and standardized docs branding/badges/icons (since `v1.1.0`).
+
 ## [1.1.0] - 2026-12-20
 
 ### Added

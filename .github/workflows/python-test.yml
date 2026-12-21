@@ -1,0 +1,236 @@
+name: "Python Test"
+
+on:
+  workflow_call:
+    inputs:
+      python_versions:
+        description: 'JSON array of Python versions for the Ubuntu test matrix (e.g. ["3.10", "3.11", "3.12", "3.13", "3.14"])'
+        type: string
+        required: false
+        default: '["3.10", "3.11", "3.12", "3.13", "3.14"]'
+      dev_group:
+        description: "PEP 735 dependency group name to sync with uv"
+        type: string
+        required: false
+        default: "dev"
+      lint_paths:
+        description: "Space-separated paths passed to ruff check and ruff format --check"
+        type: string
+        required: false
+        default: "src tests"
+      coverage_package:
+        description: "Package/module name passed to pytest --cov (empty disables coverage)"
+        type: string
+        required: false
+        default: ""
+      pytest_args:
+        description: "Space-separated extra arguments passed to pytest"
+        type: string
+        required: false
+        default: "-vv"
+      run_ruff:
+        description: "Run ruff check and ruff format --check"
+        type: boolean
+        required: false
+        default: true
+      run_typecheck:
+        description: "Run typecheck command"
+        type: boolean
+        required: false
+        default: true
+      typecheck_command:
+        description: "Command executed via uv run --group <dev_group> for type checking"
+        type: string
+        required: false
+        default: "basedpyright"
+      cross_platform:
+        description: "Run test suite on macOS and Windows"
+        type: boolean
+        required: false
+        default: true
+      cross_platform_python:
+        description: "Python version for macOS and Windows jobs"
+        type: string
+        required: false
+        default: "3.13"
+      build_smoke:
+        description: "Build sdist/wheel and smoke-test installing the wheel in a throwaway venv"
+        type: boolean
+        required: false
+        default: true
+      smoke_python:
+        description: "Python version for the build and wheel smoke-test job"
+        type: string
+        required: false
+        default: "3.12"
+      smoke_command:
+        description: "Optional Python snippet run with python -c inside the smoke venv"
+        type: string
+        required: false
+        default: ""
+      smoke_cli:
+        description: "Optional CLI command (executable and args) run from the smoke venv bin/ directory"
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: python-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: "Test & Lint (Python ${{ matrix.python-version }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJSON(inputs.python_versions) }}
+    env:
+      UV_LINK_MODE: copy
+      INPUT_DEV_GROUP: ${{ inputs.dev_group }}
+      INPUT_LINT_PATHS: ${{ inputs.lint_paths }}
+      INPUT_COVERAGE_PACKAGE: ${{ inputs.coverage_package }}
+      INPUT_PYTEST_ARGS: ${{ inputs.pytest_args }}
+      INPUT_TYPECHECK_COMMAND: ${{ inputs.typecheck_command }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync dependencies
+        run: |
+          set -euo pipefail
+          uv sync --locked --group "${INPUT_DEV_GROUP}"
+
+      - name: Run ruff lint and format checks
+        if: ${{ inputs.run_ruff }}
+        run: |
+          set -euo pipefail
+          read -r -a lint_targets <<< "${INPUT_LINT_PATHS}"
+          uv run --group "${INPUT_DEV_GROUP}" ruff check "${lint_targets[@]}"
+          uv run --group "${INPUT_DEV_GROUP}" ruff format --check "${lint_targets[@]}"
+
+      - name: Run typecheck
+        if: ${{ inputs.run_typecheck }}
+        run: |
+          set -euo pipefail
+          read -r -a tc_args <<< "${INPUT_TYPECHECK_COMMAND}"
+          uv run --group "${INPUT_DEV_GROUP}" "${tc_args[@]}"
+
+      - name: Run test suite
+        run: |
+          set -euo pipefail
+          read -r -a pytest_extra <<< "${INPUT_PYTEST_ARGS}"
+          if [ -n "${INPUT_COVERAGE_PACKAGE}" ]; then
+            uv run --group "${INPUT_DEV_GROUP}" pytest "${pytest_extra[@]}" --cov="${INPUT_COVERAGE_PACKAGE}" --cov-report=term-missing
+          else
+            uv run --group "${INPUT_DEV_GROUP}" pytest "${pytest_extra[@]}"
+          fi
+
+  cross-platform:
+    name: "Test (${{ matrix.os }}, Python ${{ inputs.cross_platform_python }})"
+    if: ${{ inputs.cross_platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    env:
+      UV_LINK_MODE: copy
+      INPUT_DEV_GROUP: ${{ inputs.dev_group }}
+      INPUT_PYTEST_ARGS: ${{ inputs.pytest_args }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ inputs.cross_platform_python }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.cross_platform_python }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --locked --group "${INPUT_DEV_GROUP}"
+
+      - name: Run test suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r -a pytest_extra <<< "${INPUT_PYTEST_ARGS}"
+          uv run --group "${INPUT_DEV_GROUP}" pytest "${pytest_extra[@]}" --tb=short
+
+  build-smoke:
+    name: "Build & Wheel Smoke Test (Python ${{ inputs.smoke_python }})"
+    if: ${{ inputs.build_smoke }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      UV_LINK_MODE: copy
+      INPUT_SMOKE_COMMAND: ${{ inputs.smoke_command }}
+      INPUT_SMOKE_CLI: ${{ inputs.smoke_cli }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ inputs.smoke_python }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.smoke_python }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Build package and smoke-test wheel
+        run: |
+          set -euo pipefail
+          uv build --out-dir "${RUNNER_TEMP}/dist"
+          uv venv "${RUNNER_TEMP}/smoke-venv"
+          uv pip install --python "${RUNNER_TEMP}/smoke-venv/bin/python" "${RUNNER_TEMP}/dist"/*.whl
+          if [ -n "${INPUT_SMOKE_COMMAND}" ]; then
+            "${RUNNER_TEMP}/smoke-venv/bin/python" -c "${INPUT_SMOKE_COMMAND}"
+          fi
+          if [ -n "${INPUT_SMOKE_CLI}" ]; then
+            read -r -a cli_args <<< "${INPUT_SMOKE_CLI}"
+            "${RUNNER_TEMP}/smoke-venv/bin/${cli_args[0]}" "${cli_args[@]:1}"
+          fi

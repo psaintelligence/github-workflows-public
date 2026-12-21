@@ -1,6 +1,6 @@
-# PSA Intelligence GitHub Workflows
+# GitHub Workflows
 
-Shared, security-hardened reusable GitHub Actions workflows maintained by **[PSA Intelligence](https://github.com/psaintelligence)**.
+Shared, security-hardened reusable GitHub Actions workflows authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)**.
 
 Designed to be called via `workflow_call` with full 40-character commit SHA pinning and automated Dependabot updates.
 

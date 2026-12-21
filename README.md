@@ -2,7 +2,7 @@
 
 [![Validate](https://github.com/psaintelligence/github-workflows-public/actions/workflows/meta-validate.yml/badge.svg?branch=main)](https://github.com/psaintelligence/github-workflows-public/actions/workflows/meta-validate.yml)
 [![Docs](https://github.com/psaintelligence/github-workflows-public/actions/workflows/meta-docs.yml/badge.svg?branch=main)](https://github.com/psaintelligence/github-workflows-public/actions/workflows/meta-docs.yml)
-[![License](https://img.shields.io/github/license/psaintelligence/github-workflows-public.svg)](https://github.com/psaintelligence/github-workflows-public/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/psaintelligence/github-workflows-public/blob/main/LICENSE)
 
 Shared, security-hardened reusable GitHub Actions workflows authored and maintained by **[PSA Intelligence Pte Ltd](https://www.psaintelligence.com)** — full documentation at **[psaintelligence.github.io/github-workflows-public](https://psaintelligence.github.io/github-workflows-public/)**.
 

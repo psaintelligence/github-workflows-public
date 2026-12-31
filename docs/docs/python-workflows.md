@@ -188,4 +188,5 @@ jobs:
       attestations: write
     with:
       version_file: src/my_package/__init__.py
+      publish_pypi: false
 ```

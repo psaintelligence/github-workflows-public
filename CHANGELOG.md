@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.3.2] - 2027-01-01
+
+### Security
+- Added `persist-credentials: false` to read-only `actions/checkout` steps in `container-publish.yml`, `container-dockerhub-description.yml`, and `meta-validate.yml`.
+
+### Fixed
+- **docs:** Added `publish_pypi: false` to the `python-publish.yml` caller example, documented Inputs/Secrets tables for `container-dockerhub-description.yml`, broadened `README.md` Quick Start to all workflow domains, and aligned `docs/zensical.toml` social links.
+
 ## [1.3.1] - 2026-12-21
 
 ### Added

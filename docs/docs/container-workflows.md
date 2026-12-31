@@ -96,6 +96,22 @@ jobs:
 
 Syncs `README.md` (and optional short description) to Docker Hub when `README.md` changes on `main`.
 
+### Inputs Reference
+
+| Input | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dockerhub_repository` | `string` | *(required)* | Docker Hub repository in `namespace/name` format (e.g., `psaintelligence/exiftool-web`) |
+| `short_description` | `string` | `""` | Optional short description for Docker Hub (max 100 chars) |
+| `readme_filepath` | `string` | `"./README.md"` | Path to README file to sync |
+| `enable_url_completion` | `boolean` | `true` | Convert relative links in `README.md` to absolute GitHub URLs |
+
+### Secrets Reference
+
+| Secret | Required | Description |
+| --- | --- | --- |
+| `DOCKERHUB_USERNAME` | Yes | Docker Hub username |
+| `DOCKERHUB_TOKEN` | Yes | Docker Hub access token with Read & Write permissions |
+
 ### Caller Example (`.github/workflows/dockerhub-description.yml`)
 
 ```yaml

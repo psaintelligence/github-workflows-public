@@ -41,9 +41,14 @@ Future non-Docker domains (`go-*`, `node-*`, `ruby-*`) follow the same `<domain>
 - Inputs within a major version are kept strictly additive with backwards-compatible defaults across all domains.
 - Every external action inside this repository is itself 40-character SHA-pinned, enforced by `meta-validate.yml`, and kept up to date via `.github/dependabot.yml`.
 
-## Quick Start (Container Repositories)
+## Quick Start
 
-See [docs/docs/container-workflows.md](docs/docs/container-workflows.md) for complete caller examples, input/secret reference tables, `vX.Y.Z+YYYYMMDDa` tag behavior, and image verification commands (`gh attestation verify` and `cosign verify`), and [docs/docs/docs-workflows.md](docs/docs/docs-workflows.md) for the reusable Zensical documentation workflows.
+See the workflow guides for complete caller examples, input/secret reference tables, and verification commands:
+
+- [Container Workflows](docs/docs/container-workflows.md) — `container-publish.yml`, `container-dockerhub-description.yml`, `vX.Y.Z+YYYYMMDDa` tagging, and `gh attestation verify` / `cosign verify`
+- [Python Workflows](docs/docs/python-workflows.md) — `python-test.yml`, `python-build.yml`, `python-release.yml`, and inline PyPI OIDC Trusted Publishing
+- [Security Workflows](docs/docs/security-workflows.md) — `security-python.yml` (Trivy, CodeQL, OSSF Scorecard)
+- [Docs Workflows](docs/docs/docs-workflows.md) — `docs-zensical.yml` and `docs-zensical-build.yml`
 
 ## License
 

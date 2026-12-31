@@ -48,6 +48,10 @@ code = "Roboto Mono"
 icon = "fontawesome/brands/github"
 link = "https://github.com/psaintelligence/github-workflows-public"
 
+[[project.extra.social]]
+icon = "octicons/browser-16"
+link = "https://www.psaintelligence.com"
+
 [project.markdown_extensions]
 abbr = {}
 admonition = {}

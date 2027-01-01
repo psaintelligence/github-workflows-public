@@ -2,7 +2,7 @@
 site_name = "PSA Intelligence GitHub Workflows"
 site_url = "https://psaintelligence.github.io/github-workflows-public/"
 site_author = "PSA Intelligence Pte Ltd"
-site_description = "Shared, security-hardened reusable GitHub Actions workflows maintained by PSA Intelligence"
+site_description = "Shared, SHA-pinned reusable GitHub Actions workflows for containers, Python, security scanning, and Zensical docs."
 repo_url = "https://github.com/psaintelligence/github-workflows-public"
 repo_name = "psaintelligence/github-workflows-public"
 copyright = "Copyright &copy; 2026 PSA Intelligence Pte Ltd"

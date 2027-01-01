@@ -96,3 +96,17 @@ alternate_style = true
 
 [project.markdown_extensions."pymdownx.tasklist"]
 custom_checkbox = true
+
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+markdown_description = "Shared, security-hardened reusable GitHub Actions workflows for containers, Python, security scanning, and Zensical documentation maintained by PSA Intelligence Pte Ltd."
+
+[project.plugins.llmstxt.sections]
+"Overview" = ["index.md"]
+"Workflows" = [
+  "container-workflows.md",
+  "python-workflows.md",
+  "security-workflows.md",
+  "docs-workflows.md",
+]
+"License" = ["license.md"]

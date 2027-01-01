@@ -126,12 +126,30 @@ version = "0.1.0"
 description = "<Title> Documentation"
 requires-python = ">=3.12, <4"
 dependencies = [
-    "zensical>=0.1.5",
+    "zensical>=0.1.6",
 ]
 
 [tool.uv]
 exclude-newer = "14 days ago"
 ```
+
+## AI-Ready Documentation (`llms.txt` & `llms-full.txt`)
+
+`zensical>=0.1.6` includes native `llmstxt` support (no extra Python plugins required). Enable it in `docs/zensical.toml` alongside `site_url` so every GitHub Pages deployment publishes `/llms.txt`, `/llms-full.txt`, and per-page Markdown exports automatically:
+
+```toml
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+markdown_description = "<Concise project summary for LLMs, maintained by PSA Intelligence Pte Ltd.>"
+
+[project.plugins.llmstxt.sections]
+"Overview" = ["index.md"]
+"Guides" = ["<guide>.md"]
+"License" = ["license.md"]
+```
+
+- `site_url` must be set under `[project]`.
+- `docs-zensical.yml` uploads the entire `docs/site/` directory, so `llms.txt`, `llms-full.txt`, and per-page `.md` files are deployed to GitHub Pages automatically with no workflow changes.
 
 ## GitHub Pages Setup
 
